@@ -3,7 +3,7 @@
 See: https://unicode-org.github.io/icu-docs/apidoc/released/icu4c/classicu_1_1DecimalFormat.html
 """
 
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Optional, Tuple, Union
 
 
@@ -45,6 +45,32 @@ def _apply_grouping(digits: str, primary: int, secondary: int) -> str:
     return sign + ",".join(reversed(groups))
 
 
+def _round_half_even(
+    value: Union[int, float, str, Decimal], fraction_digits: int
+) -> str:
+    """Round to a fixed number of decimal places, as a plain digit string.
+
+    Like ICU, a float is rounded by its shortest decimal form (what repr()
+    shows) with round-half-even, so 0.05 rounds to 0.0 and 0.15 to 0.2.
+    Formatting the binary float directly would round its exact value instead
+    (0.05 is stored as 0.05000000000000000277, which rounds up to 0.1).
+    """
+    dec_value = value if isinstance(value, Decimal) else Decimal(str(value))
+    if not dec_value.is_finite():
+        # Keep float's "inf"/"nan" spelling
+        return f"{{:.{fraction_digits}f}}".format(float(dec_value))
+
+    with localcontext() as ctx:
+        # Enough precision for every integer digit plus the fraction, so large
+        # numbers (e.g. 10**30) are never rounded in their integer part.
+        ctx.prec = max(ctx.prec, dec_value.adjusted() + fraction_digits + 2)
+        rounded = dec_value.quantize(
+            Decimal(1).scaleb(-fraction_digits), rounding=ROUND_HALF_EVEN
+        )
+
+    return format(rounded, "f")
+
+
 def format_decimal(value: Union[int, float, str, Decimal], pattern: str) -> str:
     """Format a number according to a simplified ICU DecimalFormat pattern."""
     # Split the pattern into integer and fractional parts
@@ -62,8 +88,7 @@ def format_decimal(value: Union[int, float, str, Decimal], pattern: str) -> str:
     max_fraction_digits = len(fractional_part)
 
     # Round the number to the maximum fractional digits
-    format_str = f"{{:.{max_fraction_digits}f}}"
-    rounded_value = format_str.format(value)
+    rounded_value = _round_half_even(value, max_fraction_digits)
 
     # Split the rounded value into integer and fractional parts
     if fractional_part:
