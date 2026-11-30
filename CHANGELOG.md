@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.2
+
+- Speak a substitution of zero through the ruleset's rule for 0 when it has one, like ICU, instead of dropping it (https://github.com/rhasspy/unicode-rbnf/pull/20)
+  - Irish: 20000 "fiche" -> "fiche míle"
+  - Lithuanian: 100000 "šimtas" -> "šimtas tūkstančių", 100001 "šimtas vienas" -> "šimtas tūkstančių vienas"
+  - Hungarian ordinals: 40 "negyven" -> "negyvenedik", 1000 "ezr" -> "ezredik"
+- Keep optional `#` fraction digits in DecimalFormat patterns, so ordinals of non-whole numbers keep their fraction (en 1.5 "1" -> "1.5") (https://github.com/rhasspy/unicode-rbnf/pull/19)
+- Round DecimalFormat values half-even by their decimal form, like ICU (0.05 with `#,##0.#` -> "0", not "0.1")
+
 ## 2.5.1
 
 - Emit digits for `=#,##0=` style replace rules instead of failing (en 1e18 -> "1,000,000,000,000,000,000", hi `digits-ordinal-masculine` 7 -> "7वाँ") (https://github.com/rhasspy/unicode-rbnf/pull/15)
