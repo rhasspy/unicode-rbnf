@@ -60,6 +60,37 @@ def test_find_rule():
     assert rule_100.value == 100
 
 
+def test_find_rule_rollback():
+    """ICU's rollback rule only needs a single remainder (>>) substitution."""
+    engine = RbnfEngine("en")
+    engine.add_rule(1, "one;", "spellout-numbering")
+    engine.add_rule(100, "hundred;", "spellout-numbering")
+    engine.add_rule(101, "hundred →→;", "spellout-numbering")
+
+    ruleset = engine.rulesets["spellout-numbering"]
+
+    # 200 is an even multiple of 101's divisor (100), but 101 isn't
+    rule = ruleset.find_rule(200)
+    assert rule is not None
+    assert rule.value == 100
+
+    # Not an even multiple, so no rollback
+    rule = ruleset.find_rule(201)
+    assert rule is not None
+    assert rule.value == 101
+
+    # Exact matches are never rolled back
+    rule = ruleset.find_rule(101)
+    assert rule is not None
+    assert rule.value == 101
+
+    # Without a remainder substitution, there is no rollback
+    engine.add_rule(101, "←← hundreds;", "spellout-numbering")
+    rule = ruleset.find_rule(200)
+    assert rule is not None
+    assert rule.value == 101
+
+
 def test_format_number():
     engine = RbnfEngine("en")
     engine.add_rule(2, "two;", "spellout-cardinal")

@@ -259,8 +259,13 @@ class RbnfRule:
 
     @property
     def divisor(self) -> int:
-        """Largest power of the radix that is <= the rule's base value."""
-        if not isinstance(self.value, int) or self.value < self.radix:
+        """Largest power of the radix that is <= the rule's base value.
+
+        A rule like 2001 (<<mila<< in Italian) splits on 1000, not 10000.
+        Computed by integer multiplication so exact powers such as 1000 are
+        not pushed up by log()'s float error.
+        """
+        if not isinstance(self.value, int):
             return 1
         divisor = 1
         while (divisor * self.radix) <= self.value:
@@ -268,9 +273,12 @@ class RbnfRule:
         return divisor
 
     @property
-    def num_substitutions(self) -> int:
-        """Number of substitution (<< / >>) parts in this rule."""
-        return sum(1 for p in self.parts if isinstance(p, SubRulePart))
+    def has_remainder_substitution(self) -> bool:
+        """True if this rule has a remainder (>>) substitution."""
+        return any(
+            isinstance(p, SubRulePart) and (p.type == SubType.REMAINDER)
+            for p in self.parts
+        )
 
     @staticmethod
     def parse(value_str: str, text: str, radix: int = 10) -> "Optional[RbnfRule]":
@@ -571,25 +579,24 @@ class RbnfRuleSet:
             index = max(0, index - 1)
             rule_number = self._sorted_numbers[index]
 
-            # ICU rollback rule: if the selected (non-exact) rule has two or
-            # more substitutions and its base value is NOT an even multiple of
-            # its own divisor, while the number being formatted IS an even
-            # multiple of that divisor, step back to the preceding rule. This
-            # keeps e.g. ru spellout-ordinal-masculine 11000 on the 5000 rule
+        if (number_int != rule_number) and (index > 0):
+            # ICU rollback rule (NFRule::shouldRollBack): if the selected
+            # (non-exact) rule has a remainder (>>) substitution and its base
+            # value is NOT an even multiple of its own divisor, while the
+            # number being formatted IS an even multiple of that divisor, step
+            # back to the preceding rule. This keeps e.g. ru
+            # spellout-ordinal-masculine 11000 on the 5000 rule
             # ("...тысячный") instead of the 5001 remainder rule ("...тысяч").
-            if index > 0:
-                rule = self.numeric_rules.get(rule_number)
-                if rule is not None:
-                    divisor = rule.divisor
-                    if (
-                        rule.num_substitutions >= 2
-                        and divisor > 1
-                        and isinstance(rule.value, int)
-                        and (rule.value % divisor != 0)
-                        and (number_int % divisor == 0)
-                    ):
-                        index -= 1
-                        rule_number = self._sorted_numbers[index]
+            rule = self.numeric_rules[rule_number]
+            divisor = rule.divisor
+            if (
+                rule.has_remainder_substitution
+                and isinstance(rule.value, int)
+                and (rule.value % divisor != 0)
+                and (number_int % divisor == 0)
+            ):
+                index -= 1
+                rule_number = self._sorted_numbers[index]
 
         return self.numeric_rules.get(rule_number)
 
@@ -838,15 +845,7 @@ class RbnfEngine:
             else:
                 _LOGGER.warning("Unhandled special rule: %s", rule.value)
         elif rule.value > 0:
-            # ICU divisor: the largest power of the radix that is <= the rule's
-            # base value. A rule like 2001 (<<mila<< in Italian) splits on 1000,
-            # not 10000. Computed by integer multiplication so exact powers such
-            # as 1000 are not pushed up by log()'s float error, and without
-            # mutating the shared rule.value (the rule is cached and reused).
-            divisor = 1
-            while (divisor * rule.radix) <= rule.value:
-                divisor *= rule.radix
-            q, r = divmod(int(number), divisor)
+            q, r = divmod(int(number), rule.divisor)
 
         # Substitution that was left out, along with its [optional] group
         skipped_sub: Optional[SubRulePart] = None

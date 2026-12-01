@@ -32,11 +32,18 @@ def test_russian_ordinal_thousands_rollback():
     """
     engine = RbnfEngine.for_language("ru")
 
-    for number in (3000, 11000):
-        text = engine.format_number(
+    def ordinal(number: int) -> str:
+        return engine.format_number(
             number, ruleset_names=["spellout-ordinal-masculine"]
         ).text
-        assert "тысячн" in text, (number, text)
+
+    # Expected values from ICU 76
+    assert ordinal(3000) == "трехтысячный"
+    assert ordinal(11000) == "одиннадцатитысячный"
+    assert ordinal(21000) == "двадцатиоднотысячный"
+
+    # Not an even multiple of 1000, so no rollback
+    assert ordinal(5001) == "пять тысяч первый"
 
 
 def test_russian_millions_agreement():
