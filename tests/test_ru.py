@@ -21,6 +21,24 @@ def test_russian_thousands_agreement():
     assert engine.format_number(25000).text == "двадцать пять тысяч"
 
 
+def test_russian_ordinal_thousands_rollback():
+    """ICU rolls back to the ordinal rule for even thousands.
+
+    A number like 11000 has no exact rule, so the lookup lands on the 5001
+    remainder rule ("... тысяч"). Because 11000 is an even multiple of that
+    rule's divisor (1000) and the rule's base value is not, ICU steps back to
+    the 5000 rule, whose ordinal stem is "...тысячный". Without the rollback the
+    cardinal remainder form is used and the ordinal "н" is missing.
+    """
+    engine = RbnfEngine.for_language("ru")
+
+    for number in (3000, 11000):
+        text = engine.format_number(
+            number, ruleset_names=["spellout-ordinal-masculine"]
+        ).text
+        assert "тысячн" in text, (number, text)
+
+
 def test_russian_millions_agreement():
     engine = RbnfEngine.for_language("ru")
 

@@ -257,6 +257,21 @@ class RbnfRule:
         if self.radix < 2:
             raise ValueError(f"Rule radix must be at least 2, got {self.radix}")
 
+    @property
+    def divisor(self) -> int:
+        """Largest power of the radix that is <= the rule's base value."""
+        if not isinstance(self.value, int) or self.value < self.radix:
+            return 1
+        divisor = 1
+        while (divisor * self.radix) <= self.value:
+            divisor *= self.radix
+        return divisor
+
+    @property
+    def num_substitutions(self) -> int:
+        """Number of substitution (<< / >>) parts in this rule."""
+        return sum(1 for p in self.parts if isinstance(p, SubRulePart))
+
     @staticmethod
     def parse(value_str: str, text: str, radix: int = 10) -> "Optional[RbnfRule]":
         """Parse RBNF rule for a value."""
@@ -555,6 +570,26 @@ class RbnfRuleSet:
             # Not an exact match, use one rule down
             index = max(0, index - 1)
             rule_number = self._sorted_numbers[index]
+
+            # ICU rollback rule: if the selected (non-exact) rule has two or
+            # more substitutions and its base value is NOT an even multiple of
+            # its own divisor, while the number being formatted IS an even
+            # multiple of that divisor, step back to the preceding rule. This
+            # keeps e.g. ru spellout-ordinal-masculine 11000 on the 5000 rule
+            # ("...тысячный") instead of the 5001 remainder rule ("...тысяч").
+            if index > 0:
+                rule = self.numeric_rules.get(rule_number)
+                if rule is not None:
+                    divisor = rule.divisor
+                    if (
+                        rule.num_substitutions >= 2
+                        and divisor > 1
+                        and isinstance(rule.value, int)
+                        and (rule.value % divisor != 0)
+                        and (number_int % divisor == 0)
+                    ):
+                        index -= 1
+                        rule_number = self._sorted_numbers[index]
 
         return self.numeric_rules.get(rule_number)
 
