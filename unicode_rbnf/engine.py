@@ -160,6 +160,9 @@ class SubRulePart(RbnfRulePart):
     with_zeros: bool = False
     """Speak leading zeros of a fraction's numerator (<<< in a fraction ruleset)."""
 
+    use_previous_rule: bool = False
+    """Format with the rule before this one, skipping rule lookup (>>>)."""
+
 
 @dataclass
 class ReplaceRulePart(RbnfRulePart):
@@ -350,9 +353,13 @@ class RbnfRule:
 
                 elif state in {ParseState.SUB_REMAINDER, ParseState.SUB_RULESET_NAME}:
                     if next_c in (">", "→"):
-                        # Ignore final arrow in triple arrow.
-                        # It means to render digit-by-digit, which we already do
-                        # in "fractional" mode.
+                        # Triple arrow. In "fractional" mode it means to render
+                        # digit-by-digit, which we already do. In a normal rule
+                        # ICU bypasses rule lookup and formats the remainder with
+                        # the rule that precedes this one (zh year 2001 ->
+                        # "二〇〇一", not "二一").
+                        assert isinstance(part, SubRulePart)
+                        part.use_previous_rule = isinstance(rule.value, int)
                         skip_next_char = True
 
                     if is_sub_optional:
@@ -803,8 +810,12 @@ class RbnfEngine:
         ruleset_name: str,
         radix: Optional[int] = None,
         tolerance: float = DEFAULT_TOLERANCE,
+        rule: Optional[RbnfRule] = None,
     ) -> Iterable[str]:
-        """Format a number using loaded rulesets (generator)."""
+        """Format a number using loaded rulesets (generator).
+
+        If rule is given, it is used instead of looking one up for number.
+        """
         if isinstance(number, str):
             number = Decimal(number)
 
@@ -813,9 +824,10 @@ class RbnfEngine:
         if ruleset is None:
             raise RulesetNotFoundError(f"No ruleset: {ruleset_name}")
 
-        rule = ruleset.find_rule(
-            float(number), tolerance=tolerance, rulesets=self.rulesets
-        )
+        if rule is None:
+            rule = ruleset.find_rule(
+                float(number), tolerance=tolerance, rulesets=self.rulesets
+            )
         if rule is None:
             raise NoRuleForNumberError(f"No rule for {number} in {ruleset_name}")
 
@@ -965,10 +977,26 @@ class RbnfEngine:
                     if part.text_before:
                         yield part.text_before
 
+                    previous_rule: Optional[RbnfRule] = None
+                    if (
+                        part.use_previous_rule
+                        and (part.ruleset_name is None)
+                        and isinstance(rule.value, int)
+                    ):
+                        # >>> uses the rule just below this one in its ruleset
+                        rule_value = rule.value
+                        previous_value = max(
+                            (v for v in ruleset.numeric_rules if v < rule_value),
+                            default=None,
+                        )
+                        if previous_value is not None:
+                            previous_rule = ruleset.numeric_rules[previous_value]
+
                     yield from self.iter_format_number(
                         r,
                         ruleset_name=part.ruleset_name or ruleset_name,
                         tolerance=tolerance,
+                        rule=previous_rule,
                     )
 
                     if part.text_after:

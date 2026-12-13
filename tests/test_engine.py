@@ -128,7 +128,7 @@ def test_parse_remainder_whitespace():
         parts=[
             SubRulePart(SubType.QUOTIENT),
             TextRulePart(" x"),
-            SubRulePart(SubType.REMAINDER, text_before=" "),
+            SubRulePart(SubType.REMAINDER, text_before=" ", use_previous_rule=True),
         ],
     )
 
