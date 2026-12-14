@@ -215,3 +215,49 @@ def test_invalid_radix_is_rejected():
     for radix in (0, 1, -10):
         with pytest.raises(ValueError):
             engine.add_rule("100", "hundred;", "r", radix=radix)
+
+
+@pytest.mark.parametrize(
+    ("language", "number", "expected"),
+    [
+        # Expected values are ICU's output for the same CLDR rules.
+        ("en", "0.5", "zero point five"),
+        ("en", "1.5", "one point five"),
+        ("en", "21.5", "twenty-one point five"),
+        ("en", "1000.7", "one thousand point seven"),
+        ("en", "-1.5", "minus one point five"),
+        ("fr", "1.5", "un virgule cinq"),
+        ("cs", "21.5", "dvacet jeden čárka pět"),
+    ],
+)
+def test_decimal_in_delegating_ruleset(language, number, expected):
+    # spellout-numbering has no x.x rule, only "0: =%spellout-cardinal=;".
+    # Like ICU, a decimal is passed whole to the ruleset it delegates to.
+    engine = RbnfEngine.for_language(language)
+    assert (
+        "".join(engine.iter_format_number(number, ruleset_name="spellout-numbering"))
+        == expected
+    )
+    result = engine.format_number(number, ruleset_names=["spellout-numbering"])
+    assert result.text == expected
+
+
+def test_decimal_without_fraction_rule_or_delegation():
+    # A ruleset with neither an x.x rule nor a delegation still has no rule
+    # for a decimal.
+    engine = RbnfEngine("en")
+    for value, text in [(0, "zero"), (1, "one"), (2, "two")]:
+        engine.add_rule(value, f"{text};", "r")
+
+    with pytest.raises(NoRuleForNumberError):
+        engine.format_number("1.5", ruleset_names=["r"])
+
+
+def test_decimal_default_ruleset_unchanged():
+    # The default text for a decimal still comes from a ruleset with its own
+    # x.x rule. spellout-numbering, which only delegates, is listed as well.
+    engine = RbnfEngine.for_language("cs")
+    result = engine.format_number("1.5")
+    assert result.text == "jedno čárka pět"
+    assert result.text_ruleset == "spellout-cardinal-neuter"
+    assert result.text_by_ruleset["spellout-numbering"] == "jeden čárka pět"
