@@ -10,9 +10,9 @@ from bisect import bisect_left
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import Enum, IntFlag, auto
-from math import isinf, isnan
+from math import floor, isfinite, isinf, isnan
 from pathlib import Path
-from typing import Dict, Final, Iterable, List, Optional, Set, Tuple, Union
+from typing import Collection, Dict, Final, Iterable, List, Optional, Set, Tuple, Union
 from xml.etree import ElementTree as et
 
 from .decimal_format import format_decimal
@@ -551,7 +551,25 @@ class RbnfRuleSet:
             return self.find_special_rule(RbnfSpecialRule.INFINITY, rulesets)
 
         if abs(number - round(number)) > DEFAULT_TOLERANCE:
-            return self.special_rules.get(RbnfSpecialRule.IMPROPER_FRACTION)
+            fraction_rule = self.special_rules.get(RbnfSpecialRule.IMPROPER_FRACTION)
+            if fraction_rule is not None:
+                return fraction_rule
+
+            # Without an x.x rule, ICU (NFRuleSet::findDoubleRule) picks the
+            # normal rule for the rounded number. When that rule only
+            # delegates to another ruleset (e.g. "0: =%spellout-cardinal=;"
+            # in spellout-numbering), the full number is passed along, so
+            # 1.5 becomes "one point five".
+            rule = self.find_rule(floor(number + 0.5), tolerance, rulesets)
+            if (
+                (rule is not None)
+                and (len(rule.parts) == 1)
+                and isinstance(rule.parts[0], ReplaceRulePart)
+                and (not _DECIMAL_FORMAT_PATTERN.match(rule.parts[0].ruleset_name))
+            ):
+                return rule
+
+            return None
 
         # Numeric rules
         number_int = int(number)
@@ -781,15 +799,30 @@ class RbnfEngine:
         if not number_strs:
             raise NoRuleForNumberError(f"No rules were successful for {number}")
 
+        # The text of a decimal comes from a ruleset with its own x.x rule
+        # when there is one. A ruleset that only delegates the decimal
+        # (spellout-numbering) is still in text_by_ruleset.
+        candidates: Collection[str] = number_strs
+        number_float = float(number)
+        if isfinite(number_float) and (
+            abs(number_float - round(number_float)) > DEFAULT_TOLERANCE
+        ):
+            candidates = [
+                r_name
+                for r_name in number_strs
+                if RbnfSpecialRule.IMPROPER_FRACTION
+                in self.rulesets[r_name].special_rules
+            ] or candidates
+
         # Put spellout-numbering at the end
         default_ruleset = _DEFAULT_RULESETS.get((self.language, purpose))
-        if (not default_ruleset) or (default_ruleset not in number_strs):
+        if (not default_ruleset) or (default_ruleset not in candidates):
             default_ruleset = "spellout-numbering"
 
-        if default_ruleset not in number_strs:
+        if default_ruleset not in candidates:
             # Use ruleset with shortest length.
             # Silly, but works most of the time.
-            default_ruleset = sorted(number_strs, key=len)[0]
+            default_ruleset = sorted(candidates, key=len)[0]
 
         return FormatResult(
             text=number_strs[default_ruleset],
