@@ -69,3 +69,19 @@ def test_english():
     # At 1e18 CLDR falls back to the grouped digits (=#,##0=) once English runs
     # out of words, instead of failing with no rule.
     assert engine.format_number(10**18).text == "1,000,000,000,000,000,000"
+
+
+def test_near_integer():
+    engine = RbnfEngine.for_language("en")
+
+    # Floating-point arithmetic can leave a value just below an integer.
+    assert engine.format_number(0.3 / 0.1).text == "three"
+    rules = engine.rulesets["spellout-cardinal"]
+    assert rules.find_rule(0.3 / 0.1) == rules.find_rule(3)
+    assert engine.format_number(0.29 * 100).text == "twenty-nine"
+    assert engine.format_number(-0.29 * 100).text == "minus twenty-nine"
+    assert engine.format_number("2.999999999").text == "three"
+    assert (
+        engine.format_number(0.3 / 0.1, ruleset_names=["digits-ordinal"]).text == "3rd"
+    )
+    assert engine.format_number(2.99).text == "two point nine nine"

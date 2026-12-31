@@ -557,7 +557,8 @@ class RbnfRuleSet:
         if isinf(number):
             return self.find_special_rule(RbnfSpecialRule.INFINITY, rulesets)
 
-        if abs(number - round(number)) > DEFAULT_TOLERANCE:
+        number_int = round(number)
+        if abs(number - number_int) > DEFAULT_TOLERANCE:
             fraction_rule = self.special_rules.get(RbnfSpecialRule.IMPROPER_FRACTION)
             if fraction_rule is not None:
                 return fraction_rule
@@ -579,7 +580,6 @@ class RbnfRuleSet:
             return None
 
         # Numeric rules
-        number_int = int(number)
         if (self._sorted_numbers is None) or (
             len(self._sorted_numbers) != len(self.numeric_rules)
         ):
@@ -851,6 +851,13 @@ class RbnfEngine:
         """
         if isinstance(number, str):
             number = Decimal(number)
+
+        # Use the same integer for rule lookup, substitutions and plural forms.
+        # Truncating a value just below it would spell out one less.
+        if not isinstance(number, int) and isfinite(number):
+            nearest = round(number)
+            if abs(number - nearest) <= DEFAULT_TOLERANCE:
+                number = nearest
 
         assert ruleset_name is not None
         ruleset = self.rulesets.get(ruleset_name)
